@@ -1,0 +1,362 @@
+# Editor-de-texto.c
+Editor de texto feito em c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+#define MAX_LINHAS 1000
+#define MAX_COLUNAS 100
+#define NOME_ARQUIVO_MAX 100
+
+typedef struct {
+    char texto[MAX_COLUNAS];
+    int tamanho;
+} Linha;
+
+typedef struct {
+    Linha linhas[MAX_LINHAS];
+    int total_linhas;
+    int linha_atual;
+    int coluna_atual;
+    char nome_arquivo[NOME_ARQUIVO_MAX];
+} Editor;
+
+void inicializar_editor(Editor *editor) {
+    editor->total_linhas = 1;
+    editor->linha_atual = 0;
+    editor->coluna_atual = 0;
+    editor->nome_arquivo[0] = '\0';
+    editor->linhas[0].texto[0] = '\0';
+    editor->linhas[0].tamanho = 0;
+}
+
+void limpar_tela() {
+    system("clear"); // Linux/Mac
+    // system("cls"); // Windows
+}
+
+void mostrar_editor(Editor *editor) {
+    limpar_tela();
+    printf("=== EDITOR DE TEXTO SIMPLES ===\n");
+    printf("Arquivo: %s | Linhas: %d | Posição: %d,%d\n\n", 
+           editor->nome_arquivo[0] ? editor->nome_arquivo : "[Sem nome]",
+           editor->total_linhas,
+           editor->linha_atual + 1,
+           editor->coluna_atual + 1);
+    
+    // Mostrar apenas as linhas ao redor da atual (para arquivos grandes)
+    int inicio = (editor->linha_atual > 5) ? editor->linha_atual - 5 : 0;
+    int fim = (editor->linha_atual + 5 < editor->total_linhas) ? 
+              editor->linha_atual + 5 : editor->total_linhas - 1;
+    
+    if (editor->total_linhas > 11) {
+        printf("... (%d linhas omitidas) ...\n", editor->linha_atual - 5);
+    }
+    
+    for (int i = inicio; i <= fim; i++) {
+        if (i == editor->linha_atual) {
+            printf("> %3d: %s", i + 1, editor->linhas[i].texto);
+            if (editor->coluna_atual == editor->linhas[i].tamanho) {
+                printf("█\n");
+            } else {
+                printf("\n");
+                // Mostrar linha do cursor
+                printf("      ");
+                for (int j = 0; j < editor->coluna_atual; j++) printf(" ");
+                printf("^\n");
+            }
+        } else {
+            printf("  %3d: %s\n", i + 1, editor->linhas[i].texto);
+        }
+    }
+    
+    if (editor->total_linhas > 11 && editor->linha_atual + 5 < editor->total_linhas - 1) {
+        printf("... (%d linhas omitidas) ...\n", 
+               editor->total_linhas - editor->linha_atual - 6);
+    }
+    
+    printf("\nComandos: [i]Inserir [d]Deletar [s]Salvar [c]Carregar [q]Sair\n");
+    printf("Movimento: [w]Cima [s]Baixo [a]Esquerda [d]Direita\n");
+}
+
+void inserir_caractere(Editor *editor, char c) {
+    if (editor->linhas[editor->linha_atual].tamanho < MAX_COLUNAS - 1) {
+        // Desloca caracteres para a direita
+        for (int i = editor->linhas[editor->linha_atual].tamanho; i > editor->coluna_atual; i--) {
+            editor->linhas[editor->linha_atual].texto[i] = 
+                editor->linhas[editor->linha_atual].texto[i - 1];
+        }
+        
+        editor->linhas[editor->linha_atual].texto[editor->coluna_atual] = c;
+        editor->linhas[editor->linha_atual].tamanho++;
+        editor->linhas[editor->linha_atual].texto[editor->linhas[editor->linha_atual].tamanho] = '\0';
+        editor->coluna_atual++;
+    } else {
+        printf("Limite máximo de colunas atingido!\n");
+    }
+}
+
+void deletar_caractere(Editor *editor) {
+    if (editor->coluna_atual > 0) {
+        // Desloca caracteres para a esquerda
+        for (int i = editor->coluna_atual - 1; i < editor->linhas[editor->linha_atual].tamanho; i++) {
+            editor->linhas[editor->linha_atual].texto[i] = 
+                editor->linhas[editor->linha_atual].texto[i + 1];
+        }
+        
+        editor->linhas[editor->linha_atual].tamanho--;
+        editor->coluna_atual--;
+    } else if (editor->linha_atual > 0) {
+        // Junta com linha anterior
+        int linha_anterior = editor->linha_atual - 1;
+        int coluna_anterior = editor->linhas[linha_anterior].tamanho;
+        
+        if (coluna_anterior + editor->linhas[editor->linha_atual].tamanho < MAX_COLUNAS - 1) {
+            // Copia linha atual para o final da linha anterior
+            for (int i = 0; i < editor->linhas[editor->linha_atual].tamanho; i++) {
+                editor->linhas[linha_anterior].texto[coluna_anterior + i] = 
+                    editor->linhas[editor->linha_atual].texto[i];
+            }
+            
+            editor->linhas[linha_anterior].tamanho += editor->linhas[editor->linha_atual].tamanho;
+            editor->linhas[linha_anterior].texto[editor->linhas[linha_anterior].tamanho] = '\0';
+            
+            // Remove linha atual
+            for (int i = editor->linha_atual; i < editor->total_linhas - 1; i++) {
+                strcpy(editor->linhas[i].texto, editor->linhas[i + 1].texto);
+                editor->linhas[i].tamanho = editor->linhas[i + 1].tamanho;
+            }
+            
+            editor->total_linhas--;
+            editor->linha_atual = linha_anterior;
+            editor->coluna_atual = coluna_anterior;
+        } else {
+            printf("Linha muito longa para unir!\n");
+        }
+    }
+}
+
+void nova_linha(Editor *editor) {
+    if (editor->total_linhas < MAX_LINHAS - 1) {
+        // Desloca linhas para baixo
+        for (int i = editor->total_linhas; i > editor->linha_atual + 1; i--) {
+            strcpy(editor->linhas[i].texto, editor->linhas[i - 1].texto);
+            editor->linhas[i].tamanho = editor->linhas[i - 1].tamanho;
+        }
+        
+        // Divide a linha atual
+        int nova_linha_idx = editor->linha_atual + 1;
+        
+        // Copia parte após cursor para nova linha
+        int parte_restante = editor->linhas[editor->linha_atual].tamanho - editor->coluna_atual;
+        for (int i = 0; i < parte_restante; i++) {
+            editor->linhas[nova_linha_idx].texto[i] = 
+                editor->linhas[editor->linha_atual].texto[editor->coluna_atual + i];
+        }
+        
+        editor->linhas[nova_linha_idx].tamanho = parte_restante;
+        editor->linhas[nova_linha_idx].texto[parte_restante] = '\0';
+        
+        // Trunca linha atual
+        editor->linhas[editor->linha_atual].tamanho = editor->coluna_atual;
+        editor->linhas[editor->linha_atual].texto[editor->coluna_atual] = '\0';
+        
+        editor->total_linhas++;
+        editor->linha_atual = nova_linha_idx;
+        editor->coluna_atual = 0;
+    } else {
+        printf("Limite máximo de linhas atingido!\n");
+    }
+}
+
+int salvar_arquivo(Editor *editor) {
+    char nome_temp[NOME_ARQUIVO_MAX];
+    
+    if (editor->nome_arquivo[0] == '\0') {
+        printf("Nome do arquivo: ");
+        if (fgets(nome_temp, NOME_ARQUIVO_MAX, stdin) == NULL) {
+            printf("Erro ao ler nome do arquivo!\n");
+            return 0;
+        }
+        nome_temp[strcspn(nome_temp, "\n")] = '\0';
+        strcpy(editor->nome_arquivo, nome_temp);
+    }
+    
+    FILE *arquivo = fopen(editor->nome_arquivo, "w");
+    if (arquivo == NULL) {
+        printf("Erro ao criar arquivo '%s'!\n", editor->nome_arquivo);
+        return 0;
+    }
+    
+    for (int i = 0; i < editor->total_linhas; i++) {
+        fprintf(arquivo, "%s\n", editor->linhas[i].texto);
+    }
+    
+    fclose(arquivo);
+    printf("Arquivo '%s' salvo com sucesso! (%d linhas)\n", 
+           editor->nome_arquivo, editor->total_linhas);
+    return 1;
+}
+
+int carregar_arquivo(Editor *editor) {
+    char nome_arquivo[NOME_ARQUIVO_MAX];
+    printf("Nome do arquivo: ");
+    
+    if (fgets(nome_arquivo, NOME_ARQUIVO_MAX, stdin) == NULL) {
+        printf("Erro ao ler nome do arquivo!\n");
+        return 0;
+    }
+    nome_arquivo[strcspn(nome_arquivo, "\n")] = '\0';
+    
+    FILE *arquivo = fopen(nome_arquivo, "r");
+    if (arquivo == NULL) {
+        printf("Erro ao abrir arquivo '%s'!\n", nome_arquivo);
+        return 0;
+    }
+    
+    inicializar_editor(editor);
+    strcpy(editor->nome_arquivo, nome_arquivo);
+    
+    char buffer[MAX_COLUNAS];
+    int linha_count = 0;
+    
+    while (fgets(buffer, MAX_COLUNAS, arquivo) != NULL && linha_count < MAX_LINHAS) {
+        buffer[strcspn(buffer, "\n")] = '\0'; // Remove newline
+        
+        // Verifica se a linha não está vazia
+        if (strlen(buffer) > 0 || linha_count == 0) {
+            strcpy(editor->linhas[linha_count].texto, buffer);
+            editor->linhas[linha_count].tamanho = strlen(buffer);
+            linha_count++;
+        }
+    }
+    
+    editor->total_linhas = linha_count;
+    
+    fclose(arquivo);
+    printf("Arquivo '%s' carregado com sucesso! (%d linhas)\n", 
+           nome_arquivo, editor->total_linhas);
+    return 1;
+}
+
+void mover_cursor_cima(Editor *editor) {
+    if (editor->linha_atual > 0) {
+        editor->linha_atual--;
+        if (editor->coluna_atual > editor->linhas[editor->linha_atual].tamanho) {
+            editor->coluna_atual = editor->linhas[editor->linha_atual].tamanho;
+        }
+    }
+}
+
+void mover_cursor_baixo(Editor *editor) {
+    if (editor->linha_atual < editor->total_linhas - 1) {
+        editor->linha_atual++;
+        if (editor->coluna_atual > editor->linhas[editor->linha_atual].tamanho) {
+            editor->coluna_atual = editor->linhas[editor->linha_atual].tamanho;
+        }
+    }
+}
+
+void mover_cursor_esquerda(Editor *editor) {
+    if (editor->coluna_atual > 0) {
+        editor->coluna_atual--;
+    } else if (editor->linha_atual > 0) {
+        editor->linha_atual--;
+        editor->coluna_atual = editor->linhas[editor->linha_atual].tamanho;
+    }
+}
+
+void mover_cursor_direita(Editor *editor) {
+    if (editor->coluna_atual < editor->linhas[editor->linha_atual].tamanho) {
+        editor->coluna_atual++;
+    } else if (editor->linha_atual < editor->total_linhas - 1) {
+        editor->linha_atual++;
+        editor->coluna_atual = 0;
+    }
+}
+
+void limpar_buffer_entrada() {
+    int c;
+    while ((c = getchar()) != '\n' && c != EOF);
+}
+
+int main() {
+    Editor editor;
+    inicializar_editor(&editor);
+    char comando;
+    char entrada;
+    
+    printf("=== EDITOR DE TEXTO EM C ===\n");
+    printf("Pressione Enter para continuar...");
+    getchar();
+    
+    while (1) {
+        mostrar_editor(&editor);
+        printf("Comando: ");
+        comando = getchar();
+        limpar_buffer_entrada();
+        
+        switch (tolower(comando)) {
+            case 'i': // Modo inserção
+                printf("Modo inserção (Enter: nova linha, Backspace: deletar, ESC: sair):\n");
+                while (1) {
+                    entrada = getchar();
+                    
+                    if (entrada == 27) { // ESC
+                        break;
+                    } else if (entrada == '\n') {
+                        nova_linha(&editor);
+                    } else if (entrada == 127 || entrada == 8) { // Backspace
+                        deletar_caractere(&editor);
+                    } else if (entrada >= 32 && entrada <= 126) { // Caracteres imprimíveis
+                        inserir_caractere(&editor, entrada);
+                    }
+                    mostrar_editor(&editor);
+                    printf("Modo inserção (Enter: nova linha, Backspace: deletar, ESC: sair):\n");
+                }
+                limpar_buffer_entrada();
+                break;
+                
+            case 'w':
+                mover_cursor_cima(&editor);
+                break;
+            case 's':
+                mover_cursor_baixo(&editor);
+                break;
+            case 'a':
+                mover_cursor_esquerda(&editor);
+                break;
+            case 'd':
+                mover_cursor_direita(&editor);
+                break;
+                
+            case 'c':
+                if (carregar_arquivo(&editor)) {
+                    printf("Pressione Enter para continuar...");
+                    getchar();
+                }
+                break;
+                
+            case 'g': // Corrigido: 's' no menu mas 'g' no código - mantido por compatibilidade
+            case 's': // Adicionado atalho 's' também
+                if (salvar_arquivo(&editor)) {
+                    printf("Pressione Enter para continuar...");
+                    getchar();
+                }
+                break;
+                
+            case 'q':
+                printf("Saindo...\n");
+                return 0;
+                
+            default:
+                printf("Comando inválido! Use: i,d,s,c,q,w,a,s,d\n");
+                printf("Pressione Enter para continuar...");
+                getchar();
+                break;
+        }
+    }
+    
+    return 0;
+}
